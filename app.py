@@ -18,16 +18,20 @@ db = SQLAlchemy(app)
 # DATABASE MODELS
 # ==========================
 
+band_albums = db.Table(
+    'band_albums',
+    db.Column('band_id', db.Integer, db.ForeignKey('bands.BandID'), primary_key=True),
+    db.Column('album_id', db.Integer, db.ForeignKey('albums.AlbumID'), primary_key=True)
+)
 
+# Bands model
 class Bands(db.Model):
     BandID = db.Column(db.Integer, primary_key=True)
     BandName = db.Column(db.String(80), nullable=False)
     FormedYear = db.Column(db.Integer)
     HomeLocation = db.Column(db.String(80))
-    # Relationship: One band has many members + albums
-    # members = db.relationship('Members', backref='band', lazy=True)
     memberships = db.relationship('Memberships', backref='band', lazy=True)
-    albums = db.relationship('Albums', backref='band', lazy=True)
+    albums = db.relationship('Albums', secondary=band_albums, backref=db.backref('bands', lazy=True), lazy=True)
 
 
 class Members(db.Model):
@@ -48,13 +52,15 @@ class Memberships(db.Model):
     EndYear = db.Column(db.Integer)  # NULL if still active
     Role = db.Column(db.Text)
 
+# association table
 
+
+# Albums model
 class Albums(db.Model):
     AlbumID = db.Column(db.Integer, primary_key=True)
-    BandID = db.Column(db.Integer, db.ForeignKey(
-        'bands.BandID'), nullable=False)
     AlbumTitle = db.Column(db.String(80), nullable=False)
     ReleaseYear = db.Column(db.Integer)
+    # BandID removed to support many-to-many via band_albums
 
 # ==========================
 # ROUTES
@@ -95,20 +101,30 @@ def add_member():
     return render_template('add_member.html', bands=bands)
 
 
+# app.py - updated add_album route
+from flask import request, redirect, url_for, render_template
+
 @app.route('/albums/add', methods=['GET', 'POST'])
 def add_album():
     bands = Bands.query.all()
     if request.method == 'POST':
+        selected_band_ids = request.form.getlist('bandid')  # returns list of selected ids
         new_album = Albums(
-            AlbumTitle=request.form['albumtitle'],
-            ReleaseYear=request.form['releaseyear'],
-            BandID=request.form['bandid']
+            AlbumTitle=request.form.get('albumtitle'),
+            ReleaseYear=request.form.get('releaseyear') or None
         )
+        # Associate selected bands (many-to-many)
+        for bid in selected_band_ids:
+            if not bid:
+                continue
+            band = Bands.query.get(int(bid))
+            if band:
+                new_album.bands.append(band)
+
         db.session.add(new_album)
         db.session.commit()
         return redirect(url_for('index'))
     return render_template('add_album.html', bands=bands)
-
 
 @app.route('/bands/view')
 def view_by_band():
